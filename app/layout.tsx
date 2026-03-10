@@ -1,0 +1,3 @@
+import './globals.css';
+import Link from 'next/link';
+export default function RootLayout({ children }: { children: React.ReactNode }) { return <html lang='en'><body><header className='border-b bg-white'><div className='max-w-6xl mx-auto p-4 flex justify-between'><Link href='/' className='font-semibold'>SupplierOS</Link><nav className='flex gap-4 text-sm'><Link href='/dashboard'>Dashboard</Link><Link href='/suppliers'>Suppliers</Link><Link href='/alerts'>Alerts</Link><Link href='/copilot'>Copilot</Link></nav></div></header><main className='max-w-6xl mx-auto p-6'>{children}</main></body></html>; }

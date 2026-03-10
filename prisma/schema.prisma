@@ -1,0 +1,366 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  PROCUREMENT_MANAGER
+  COMPLIANCE_MANAGER
+  REVIEWER
+  VIEWER
+}
+
+enum SupplierStatus {
+  DRAFT
+  ONBOARDING
+  PENDING_REVIEW
+  APPROVED
+  APPROVED_WITH_CONDITIONS
+  REJECTED
+  INACTIVE
+}
+
+enum RiskBand {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum ApprovalDecisionType {
+  APPROVE
+  REJECT
+  REQUEST_CHANGES
+}
+
+model Organization {
+  id               String @id @default(cuid())
+  name             String
+  slug             String @unique
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  slackWebhookUrl  String?
+  emailFrom        String?
+  memberships      Membership[]
+  suppliers        Supplier[]
+  categories       SupplierCategory[]
+  requirements     DocumentRequirement[]
+  invitations      Invitation[]
+  alerts           Alert[]
+  auditLogs        AuditLog[]
+  copilotThreads   CopilotThread[]
+  notifications    Notification[]
+  riskRules        RiskRule[]
+}
+
+model User {
+  id           String @id @default(cuid())
+  email        String @unique
+  passwordHash String
+  name         String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  memberships  Membership[]
+  approvals    ApprovalDecision[]
+  comments     Comment[]
+}
+
+model Membership {
+  id        String @id @default(cuid())
+  userId    String
+  orgId     String
+  role      Role
+  createdAt DateTime @default(now())
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, orgId])
+}
+
+model Invitation {
+  id         String @id @default(cuid())
+  orgId       String
+  email      String
+  role       Role
+  token      String @unique
+  acceptedAt DateTime?
+  createdAt  DateTime @default(now())
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+}
+
+model SupplierCategory {
+  id          String @id @default(cuid())
+  orgId       String
+  name        String
+  description String?
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  suppliers   Supplier[]
+  requirements DocumentRequirement[]
+
+  @@unique([orgId, name])
+}
+
+model Supplier {
+  id                 String @id @default(cuid())
+  orgId              String
+  categoryId         String?
+  legalName          String
+  tradingName        String?
+  registrationNumber String
+  taxId              String?
+  country            String
+  address            String?
+  website            String?
+  status             SupplierStatus @default(DRAFT)
+  spendTier          String?
+  criticalityTier    String?
+  notes              String?
+  onboardingStartedAt DateTime @default(now())
+  approvedAt         DateTime?
+  nextReviewAt       DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  org                Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  category           SupplierCategory? @relation(fields: [categoryId], references: [id])
+  contacts           SupplierContact[]
+  documents          Document[]
+  checks             ComplianceCheck[]
+  risks              RiskAssessment[]
+  workflows          ApprovalWorkflow[]
+  comments           Comment[]
+
+  @@unique([orgId, legalName, registrationNumber])
+}
+
+model SupplierContact {
+  id         String @id @default(cuid())
+  supplierId String
+  name       String
+  email      String
+  phone      String?
+  role       String?
+  supplier   Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+}
+
+model DocumentType {
+  id          String @id @default(cuid())
+  name        String @unique
+  description String?
+  documents   Document[]
+  requirements DocumentRequirement[]
+}
+
+model DocumentRequirement {
+  id              String @id @default(cuid())
+  orgId           String
+  categoryId      String
+  documentTypeId  String
+  required        Boolean @default(true)
+  expiryDaysWarning Int @default(30)
+  blockApprovalIfMissing Boolean @default(true)
+  createdAt       DateTime @default(now())
+  org             Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  category        SupplierCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  documentType    DocumentType @relation(fields: [documentTypeId], references: [id])
+}
+
+model Document {
+  id             String @id @default(cuid())
+  orgId          String
+  supplierId     String
+  documentTypeId String?
+  title          String
+  fileKey        String
+  mimeType       String
+  status         String @default("uploaded")
+  extractedText  String?
+  parsedMetadata Json?
+  issueDate      DateTime?
+  effectiveDate  DateTime?
+  expiryDate     DateTime?
+  issuer         String?
+  policyNumber   String?
+  confidence     Float?
+  reviewStatus   String @default("pending")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  supplier       Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  type           DocumentType? @relation(fields: [documentTypeId], references: [id])
+  versions       DocumentVersion[]
+  extractedFields ExtractedField[]
+}
+
+model DocumentVersion {
+  id          String @id @default(cuid())
+  documentId  String
+  version     Int
+  fileKey     String
+  createdAt   DateTime @default(now())
+  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, version])
+}
+
+model ExtractionJob {
+  id         String @id @default(cuid())
+  orgId      String
+  supplierId String
+  documentId String
+  status     String @default("queued")
+  error      String?
+  createdAt  DateTime @default(now())
+}
+
+model ExtractedField {
+  id            String @id @default(cuid())
+  documentId    String
+  fieldName     String
+  fieldValue    String
+  confidence    Float
+  evidence      String?
+  pageNumber    Int?
+  source        String
+  reviewStatus  String @default("pending")
+  createdAt     DateTime @default(now())
+  document      Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+}
+
+model ComplianceCheck {
+  id          String @id @default(cuid())
+  orgId       String
+  supplierId  String
+  ruleName    String
+  status      String
+  severity    String
+  details     String
+  createdAt   DateTime @default(now())
+  supplier    Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+}
+
+model RiskAssessment {
+  id          String @id @default(cuid())
+  orgId       String
+  supplierId  String
+  score       Int
+  band        RiskBand
+  factors     Json
+  createdAt   DateTime @default(now())
+  supplier    Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+}
+
+model ApprovalWorkflow {
+  id          String @id @default(cuid())
+  orgId       String
+  supplierId  String
+  status      String @default("draft")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  supplier    Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  steps       ApprovalStep[]
+}
+
+model ApprovalStep {
+  id          String @id @default(cuid())
+  workflowId  String
+  sequence    Int
+  role        Role
+  status      String @default("pending")
+  workflow    ApprovalWorkflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  decisions   ApprovalDecision[]
+}
+
+model ApprovalDecision {
+  id          String @id @default(cuid())
+  stepId      String
+  userId      String
+  decision    ApprovalDecisionType
+  comment     String?
+  createdAt   DateTime @default(now())
+  step        ApprovalStep @relation(fields: [stepId], references: [id], onDelete: Cascade)
+  user        User @relation(fields: [userId], references: [id])
+}
+
+model Alert {
+  id          String @id @default(cuid())
+  orgId       String
+  supplierId  String?
+  type        String
+  title       String
+  body        String
+  severity    String
+  read        Boolean @default(false)
+  createdAt   DateTime @default(now())
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+}
+
+model Comment {
+  id          String @id @default(cuid())
+  orgId       String
+  supplierId  String
+  userId      String
+  body        String
+  createdAt   DateTime @default(now())
+  supplier    Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  user        User @relation(fields: [userId], references: [id])
+}
+
+model AuditLog {
+  id          String @id @default(cuid())
+  orgId       String
+  userId      String?
+  action      String
+  entityType  String
+  entityId    String
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id          String @id @default(cuid())
+  orgId       String
+  channel     String
+  type        String
+  payload     Json
+  status      String @default("pending")
+  createdAt   DateTime @default(now())
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+}
+
+model RiskRule {
+  id             String @id @default(cuid())
+  orgId          String
+  key            String
+  label          String
+  weight         Int
+  enabled        Boolean @default(true)
+  createdAt      DateTime @default(now())
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, key])
+}
+
+model CopilotThread {
+  id          String @id @default(cuid())
+  orgId       String
+  title       String
+  createdAt   DateTime @default(now())
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  messages    CopilotMessage[]
+}
+
+model CopilotMessage {
+  id          String @id @default(cuid())
+  threadId    String
+  role        String
+  content     String
+  evidence    Json?
+  createdAt   DateTime @default(now())
+  thread      CopilotThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+}
